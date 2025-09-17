@@ -1,19 +1,11 @@
+// src/components/Login.jsx
 import './Login.css';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// ---- Mock login (replace with your real API call) ----
-const mockLogin = ({ email, password }) =>
-  new Promise((resolve, reject) => {
-    setTimeout(() => {
-      // Demo: accept only this pair. Change to your logic/API.
-      if (email === 'hassanazolamide@gmail.com' && password === '123456') {
-        resolve({ ok: true, userId: 'abc123' });
-      } else {
-        reject({ code: 'INVALID_CREDENTIALS' });
-      }
-    }, 1200); 
-  });
+import { auth, db } from '../firebase'; // adjust path if needed
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -32,13 +24,52 @@ const Login = () => {
     setLoading(true);
 
     try {
-      await mockLogin(formData);          
-      navigate('/');                      
+      // 1) Sign in with Firebase Auth
+      const userCredential = await signInWithEmailAndPassword(auth, formData.email, formData.password);
+      const user = userCredential.user;
+      // user.uid is the authenticated user's id
+      console.log('Signed in user uid:', user.uid);
+
+      // 2) Optionally read the user's Firestore document (created at signup)
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        const userSnap = await getDoc(userDocRef);
+        if (userSnap.exists()) {
+          const userData = userSnap.data();
+          console.log('User doc:', userData);
+          // You can store userData in context/state if you have one
+        } else {
+          console.warn('No user document found for uid:', user.uid);
+        }
+      } catch (firestoreErr) {
+        console.warn('Failed to fetch user doc:', firestoreErr);
+        // Not fatal — we continue to navigate
+      }
+
+      // 3) Navigate to home (update path if your home route is different)
+      navigate('/'); // or navigate('/home');
+
     } catch (err) {
-      if (err?.code === 'INVALID_CREDENTIALS') {
-        setError('Wrong email or password');
-      } else {
-        setError('Something went wrong. Please try again.');
+      console.error('Login error', err);
+      // Friendly error mapping for common Firebase errors
+      switch (err.code) {
+        case 'auth/invalid-email':
+          setError('Invalid email address.');
+          break;
+        case 'auth/user-not-found':
+          setError('No account found with this email.');
+          break;
+        case 'auth/wrong-password':
+          setError('Wrong password. Try again.');
+          break;
+        case 'auth/too-many-requests':
+          setError('Too many attempts. Try again later.');
+          break;
+        case 'auth/network-request-failed':
+          setError('Network error. Check your connection and try again.');
+          break;
+        default:
+          setError(err.message || 'Failed to sign in. Please try again.');
       }
     } finally {
       setLoading(false);
